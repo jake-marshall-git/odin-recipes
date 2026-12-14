@@ -1,5 +1,8 @@
 {
   "name": "Jake's Recipes",
   "description": "A collection of BBQ recipes including smoked ribs, dry rub, and vinegary BBQ sauce.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
