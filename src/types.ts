@@ -12,6 +12,7 @@ export interface Recipe {
   sourceType: 'github' | 'url' | 'upload';
   sourceUrl?: string;
   sourceName?: string;
+  githubUrl?: string;
   relatedIds?: string[];
   createdAt?: string;
 }

@@ -1,6 +1,5 @@
-import { ExternalLink, RefreshCw, Search, Plus } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import type { Recipe } from '../types';
-import { GITHUB_REPO_SLUG, GITHUB_REPO_URL } from '../data/starterRecipes';
 import { RecipeCover } from './RecipeCover';
 
 interface RecipeLibraryProps {
@@ -12,9 +11,6 @@ interface RecipeLibraryProps {
   categories: string[];
   onOpenRecipe: (recipeId: string) => void;
   onOpenImport: () => void;
-  onSyncGitHub: () => void;
-  syncingGitHub: boolean;
-  syncMessage: string | null;
 }
 
 export function RecipeLibrary({
@@ -26,58 +22,10 @@ export function RecipeLibrary({
   categories,
   onOpenRecipe,
   onOpenImport,
-  onSyncGitHub,
-  syncingGitHub,
-  syncMessage,
 }: RecipeLibraryProps) {
   return (
-    <div className="space-y-8">
-      <section className="border-b border-zinc-200 pb-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-xs font-medium tracking-wide text-zinc-500">
-              <span>Source repository: </span>
-              <a
-                href={GITHUB_REPO_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-amber-800 underline decoration-amber-800/40 underline-offset-2 hover:text-amber-900"
-              >
-                {GITHUB_REPO_SLUG}
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-              <span aria-hidden="true"> · </span>
-              <span className="tabular-nums">{recipes.length} recipes</span>
-            </p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl">
-              Saved &amp; GitHub Recipes
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={onSyncGitHub}
-              disabled={syncingGitHub}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:opacity-60 whitespace-nowrap shrink-0"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${syncingGitHub ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{syncingGitHub ? 'Syncing...' : 'Sync GitHub Repo'}</span>
-            </button>
-          </div>
-        </div>
-
-        {syncMessage && (
-          <p className="mt-3 text-sm text-zinc-600" role="status">
-            {syncMessage}
-          </p>
-        )}
-      </section>
-
-      <section aria-label="Filter recipes" className="space-y-4">
+    <div className="space-y-6">
+      <section aria-label="Filter recipes">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:max-w-sm">
             <Search
@@ -147,7 +95,7 @@ export function RecipeLibrary({
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-800 px-4 py-2 text-sm font-medium text-white hover:bg-amber-900"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Find or Upload Recipe</span>
+              <span>Add Recipe</span>
             </button>
           </div>
         </div>

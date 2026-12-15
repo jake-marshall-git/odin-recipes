@@ -11,18 +11,27 @@ import {
 } from 'lucide-react';
 import type { ExtractedRecipeDraft, Recipe, SearchRecipeResult } from '../types';
 import { isSafeHttpUrl } from '../utils/storage';
+import { parseRecipeOffline } from '../utils/offlineRecipeParser';
+import type { PushGitHubResult } from '../App';
 import { RecipeCover } from './RecipeCover';
 
 interface ImportRecipeViewProps {
+  isOnline: boolean;
   onBack: () => void;
   onSaveRecipe: (recipe: Recipe) => void;
+  onPushToGitHub?: (recipe: Recipe) => Promise<PushGitHubResult>;
 }
 
 type ImportMode = 'url' | 'upload' | 'search';
 
 const CATEGORIES = ['Mains', 'Rubs & Sauces', 'Sides', 'Breakfast', 'Appetizers', 'Desserts', 'Other'];
 
-export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps) {
+export function ImportRecipeView({
+  isOnline,
+  onBack,
+  onSaveRecipe,
+  onPushToGitHub,
+}: ImportRecipeViewProps) {
   const [mode, setMode] = useState<ImportMode>('url');
 
   // URL mode state
@@ -40,6 +49,7 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
 
   // Extraction & preview draft state
   const [extracting, setExtracting] = useState(false);
+  const [pushing, setPushing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<ExtractedRecipeDraft | null>(null);
   const [ingredientsText, setIngredientsText] = useState('');
@@ -106,6 +116,10 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
       return;
     }
     setError(null);
+    if (!isOnline) {
+      populateDraft(parseRecipeOffline(rawText, uploadedFilename), 'upload');
+      return;
+    }
     setExtracting(true);
     try {
       const res = await fetch('/api/recipes/extract-text', {
@@ -119,7 +133,11 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
       }
       populateDraft(data.recipe, 'upload');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to extract recipe.');
+      if (!navigator.onLine) {
+        populateDraft(parseRecipeOffline(rawText, uploadedFilename), 'upload');
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to extract recipe.');
+      }
     } finally {
       setExtracting(false);
     }
@@ -152,9 +170,8 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
     }
   };
 
-  const handleSaveDraft = (e: FormEvent) => {
-    e.preventDefault();
-    if (!draft) return;
+  const buildValidatedRecipe = (): Recipe | null => {
+    if (!draft) return null;
     const cleanIngredients = ingredientsText
       .split('\n')
       .map((line) => line.trim())
@@ -166,10 +183,10 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
 
     if (!draft.title.trim() || cleanIngredients.length === 0 || cleanSteps.length === 0) {
       setError('A recipe needs a title, at least one ingredient, and at least one step.');
-      return;
+      return null;
     }
 
-    const newRecipe: Recipe = {
+    return {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title: draft.title.trim(),
       category: draft.category || 'Other',
@@ -185,8 +202,28 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
       sourceName: draft.sourceName,
       createdAt: new Date().toISOString(),
     };
+  };
 
-    onSaveRecipe(newRecipe);
+  const handleSaveDraft = async (e: FormEvent) => {
+    e.preventDefault();
+    const newRecipe = buildValidatedRecipe();
+    if (!newRecipe) return;
+
+    if (!isOnline || !onPushToGitHub) {
+      onSaveRecipe(newRecipe);
+      return;
+    }
+
+    setError(null);
+    setPushing(true);
+    try {
+      const pushed = await onPushToGitHub(newRecipe);
+      onSaveRecipe({ ...newRecipe, githubUrl: pushed.fileUrl });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to import and push recipe.');
+    } finally {
+      setPushing(false);
+    }
   };
 
   return (
@@ -357,16 +394,22 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
             <button
               type="button"
               onClick={() => setDraft(null)}
-              className="min-h-[44px] rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+              disabled={pushing}
+              className="min-h-[44px] rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-800 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-900"
+              disabled={pushing}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-800 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-900 disabled:opacity-60"
             >
-              <Check className="h-4 w-4" aria-hidden="true" />
-              <span>Save to My Recipes</span>
+              {pushing ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Check className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>{pushing ? 'Importing...' : 'Import Recipe'}</span>
             </button>
           </div>
         </form>
@@ -434,6 +477,11 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
 
           {mode === 'url' && (
             <form onSubmit={handleUrlSubmit} className="space-y-4">
+              {!isOnline && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  You are offline. Fetching a webpage requires an internet connection, or switch to Upload / Text to add a recipe offline.
+                </p>
+              )}
               <label className="block space-y-2">
                 <span className="text-sm font-medium text-zinc-800">Recipe Webpage URL</span>
                 <input
@@ -449,7 +497,7 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
 
               <button
                 type="submit"
-                disabled={extracting}
+                disabled={extracting || !isOnline}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-900 disabled:opacity-60 sm:w-auto"
               >
                 {extracting ? (
@@ -512,6 +560,11 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
 
           {mode === 'search' && (
             <div className="space-y-6">
+              {!isOnline && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  You are offline. Searching the web requires an internet connection.
+                </p>
+              )}
               <form onSubmit={handleSearchOnline} className="flex flex-col gap-3 sm:flex-row">
                 <div className="relative flex-1">
                   <Search
@@ -529,7 +582,7 @@ export function ImportRecipeView({ onBack, onSaveRecipe }: ImportRecipeViewProps
                 </div>
                 <button
                   type="submit"
-                  disabled={searching || extracting}
+                  disabled={searching || extracting || !isOnline}
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-800 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-900 disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   {searching ? (

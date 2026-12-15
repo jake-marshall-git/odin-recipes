@@ -67,8 +67,9 @@ function parseRepoRecipeHtml(slug: string, html: string): RecipeRecord {
 
   const imgMatch = html.match(/<img[^>]*src=["']([^"']+)["']/i);
   const rawImg = imgMatch?.[1] || '';
+  const isExternalImg = /^https?:\/\//i.test(rawImg);
   const imageFile = rawImg ? path.basename(rawImg) : '';
-  const imageUrl = imageFile ? `/assets/${imageFile}` : undefined;
+  const imageUrl = isExternalImg ? rawImg : imageFile ? `/assets/${imageFile}` : undefined;
 
   const descSection = html.match(/<h3>\s*Description\s*<\/h3>([\s\S]*?)<h3>\s*Ingredients\s*<\/h3>/i)?.[1] || '';
   const paragraphs = Array.from(descSection.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)).map((m) => stripTags(m[1]));
@@ -127,15 +128,25 @@ function parseRepoRecipeHtml(slug: string, html: string): RecipeRecord {
 
   const finalIngredients = ingredients.length > 0 ? ingredients : extractListItems(ingSection);
 
-  const isMain = slug === 'ribs';
+  const readMeta = (name: string): string => {
+    const m = html.match(new RegExp(`<meta\\s+name=["']${name}["']\\s+content=["']([^"']*)["']`, 'i'));
+    return m?.[1] ? stripTags(m[1]) : '';
+  };
+
+  const isLegacy = slug === 'ribs' || slug === 'bbq-rub' || slug === 'bbq-sauce';
+  const metaCategory = readMeta('recipe-category');
+  const metaPrep = readMeta('recipe-prep');
+  const metaCook = readMeta('recipe-cook');
+  const metaServings = readMeta('recipe-servings');
+
   return {
     id: `github-${slug}`,
     title,
-    category: isMain ? 'Mains' : 'Rubs & Sauces',
+    category: metaCategory || (slug === 'ribs' ? 'Mains' : isLegacy ? 'Rubs & Sauces' : 'Mains'),
     description,
-    prepTime: slug === 'ribs' ? '20 mins' : '5 mins',
-    cookTime: slug === 'ribs' ? '6 hrs' : slug === 'bbq-sauce' ? '20 mins' : '0 mins',
-    servings: slug === 'ribs' ? '1 rack' : '1 batch',
+    prepTime: metaPrep || (slug === 'ribs' ? '20 mins' : isLegacy ? '5 mins' : ''),
+    cookTime: metaCook || (slug === 'ribs' ? '6 hrs' : slug === 'bbq-sauce' ? '20 mins' : isLegacy ? '0 mins' : ''),
+    servings: metaServings || (slug === 'ribs' ? '1 rack' : isLegacy ? '1 batch' : ''),
     ingredients: finalIngredients,
     steps,
     imageUrl: slug === 'ribs' ? '/assets/ribs.jpg' : imageUrl,
@@ -180,16 +191,24 @@ export async function getGitHubRecipes(forceRemote = false): Promise<{
       if (dirRes.ok) {
         const files = (await dirRes.json()) as Array<{ name: string; download_url?: string }>;
         const htmlFiles = files.filter((f) => f.name.endsWith('.html') && f.download_url);
-        const fetchedRecipes: RecipeRecord[] = [];
-        for (const file of htmlFiles) {
-          if (!file.download_url) continue;
-          const fileRes = await fetch(file.download_url, { signal: AbortSignal.timeout(7000) });
-          if (fileRes.ok) {
-            const html = await fileRes.text();
-            const slug = file.name.replace(/\.html$/i, '');
-            fetchedRecipes.push(parseRepoRecipeHtml(slug, html));
-          }
-        }
+        const results = await Promise.all(
+          htmlFiles.map(async (file) => {
+            if (!file.download_url) return null;
+            try {
+              const fileRes = await fetch(file.download_url, {
+                signal: AbortSignal.timeout(7000),
+                cache: 'no-store',
+              });
+              if (!fileRes.ok) return null;
+              const html = await fileRes.text();
+              const slug = file.name.replace(/\.html$/i, '');
+              return parseRepoRecipeHtml(slug, html);
+            } catch {
+              return null;
+            }
+          }),
+        );
+        const fetchedRecipes = results.filter((r): r is RecipeRecord => Boolean(r));
         if (fetchedRecipes.length > 0) {
           return {
             repo: GITHUB_REPO_SLUG,
